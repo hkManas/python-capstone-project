@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- run __RUN_ID__ -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600;700&display=swap">
+<style>
+  body { margin: 0; background: #EADFCF; color: #2B2622; font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+  .wrap { display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start; padding: 8px 4px 24px; }
+  .board { position: relative; display: grid; gap: 3px; }
+  .label { display: flex; align-items: center; justify-content: center; font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #5E554B; }
+  .cell { box-sizing: border-box; border-radius: 6px; display: flex; align-items: center; justify-content: center; position: relative; }
+  .cell.normal { background: #F7F1E8; border: 1px solid #D8CCBA; }
+  .cell.start { background: #D6ECE6; border: 1px solid #A9D4CA; }
+  .cell.end { background: #FBE0CF; border: 1px solid #EDB898; }
+  .cell.noentry { background: repeating-linear-gradient(45deg, #E6C3B3 0 6px, #F0D8CC 6px 12px); }
+  .cell.rock { background: #5E554B; }
+  .cell.water { background: #9CC3E0; }
+  .cell.blocked { outline: 3px solid #B23A0A; outline-offset: -3px; }
+  .mark { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; }
+  .pick { box-sizing: border-box; border-radius: 50%; border: 2px solid #7A4FB5; background: #E9DFF6; color: #5B3A8C;
+          display: flex; align-items: center; justify-content: center; font-family: 'IBM Plex Mono', monospace; font-weight: 500; }
+  .pick.done { background: #7A4FB5; color: #FFFFFF; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #8FA8E6; position: absolute; }
+  .ball { position: absolute; left: 0; top: 0; border-radius: 50%; background: #2F5BD3;
+          box-shadow: 0 2px 6px rgba(47,91,211,0.35); transition: transform 0.25s ease-in-out; pointer-events: none; z-index: 2; }
+  .panel { flex: 999 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
+  .head { font-size: 13px; font-weight: 600; color: #5E554B; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+  .mono { font-family: 'IBM Plex Mono', monospace; font-size: 15px; overflow-wrap: anywhere; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { min-width: 34px; height: 34px; box-sizing: border-box; padding: 0 10px; border-radius: 17px; display: flex; align-items: center;
+          justify-content: center; font-family: 'IBM Plex Mono', monospace; font-size: 15px; background: #DDD2C2; color: #5E554B; }
+  .chip.done { background: #D3DDF6; color: #1E3A8A; }
+  .chip.now { background: #2F5BD3; color: #FFFFFF; }
+  .chip.bad { background: #B23A0A; color: #FFFFFF; }
+  .status { border-radius: 8px; padding: 14px 16px; font-size: 16px; line-height: 1.45; white-space: pre-wrap; border: 1px solid #D8CCBA; background: #F7F1E8; }
+  .status.good { background: #D6ECE6; border-color: #A9D4CA; color: #0B4F49; }
+  .status.warn { background: #FBEBC8; border-color: #E8C77A; color: #6B4A06; }
+  .status.bad { background: #F8D9CF; border-color: #E3A48E; color: #7A2509; }
+  .status pre { margin: 8px 0 0; font-family: 'IBM Plex Mono', monospace; font-size: 13px; white-space: pre-wrap; }
+  .legend { display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: #3F3831; }
+  .legend div { display: flex; align-items: center; gap: 10px; }
+  .swatch { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; flex: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="board" id="board" role="img" aria-label="Game board"></div>
+  <div class="panel">
+    <div><div class="head">Task</div><div class="mono" id="task"></div></div>
+    <div><div class="head">Your moves</div><div class="chips" id="chips"></div></div>
+    <div class="status" id="status"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+</div>
+<script>
+const DATA = __DATA__;
+
+const ICON_START = '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M7 21V9a5 5 0 0 1 10 0v12z"></path><line x1="4" y1="21" x2="20" y2="21"></line><line x1="10" y1="11" x2="14" y2="11"></line></svg>';
+const ICON_END = '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="#B23A0A" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="21"></line><path d="M6 4h12l-3 4 3 4H6" fill="#F6C9AE"></path></svg>';
+const ICON_NOENTRY = '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="#B23A0A" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="opacity:0.6"><circle cx="12" cy="12" r="9"></circle><line x1="7" y1="12" x2="17" y2="12"></line></svg>';
+const icon = (s, size) => s.replace(/SZ/g, size);
+
+const [gx, gy, gw, gh] = DATA.grid;
+const cs = DATA.cell;
+const xs = [], ys = [];
+for (let x = gx - 1; x <= gx + gw; x++) xs.push(x);
+for (let y = gy + gh; y >= gy - 1; y--) ys.push(y);
+const board = document.getElementById('board');
+board.style.gridTemplateColumns = '28px repeat(' + xs.length + ', ' + cs + 'px)';
+board.style.gridTemplateRows = 'repeat(' + ys.length + ', ' + cs + 'px) 28px';
+
+const key = (x, y) => x + ',' + y;
+const rocks = new Set(DATA.rocks.map(p => key(p[0], p[1])));
+const water = new Set(DATA.water.map(p => key(p[0], p[1])));
+const marks = {};
+DATA.marks.forEach(m => { marks[key(m.x, m.y)] = m.label; });
+const cells = {}, picks = {};
+const inside = (x, y) => x >= gx && x < gx + gw && y >= gy && y < gy + gh;
+const iconSize = Math.round(cs * 0.45);
+const showWords = cs >= 56;
+
+ys.forEach((y) => {
+  const lab = document.createElement('div'); lab.className = 'label'; lab.textContent = y; board.appendChild(lab);
+  xs.forEach((x) => {
+    const c = document.createElement('div');
+    const k = key(x, y);
+    const isStart = x === DATA.start[0] && y === DATA.start[1];
+    const isEnd = x === DATA.end[0] && y === DATA.end[1];
+    let cls = 'normal';
+    if (!inside(x, y)) cls = 'noentry';
+    else if (rocks.has(k)) cls = 'rock';
+    else if (water.has(k)) cls = 'water';
+    else if (isStart) cls = 'start';
+    else if (isEnd) cls = 'end';
+    c.className = 'cell ' + cls;
+    c.style.width = cs + 'px'; c.style.height = cs + 'px';
+    if (!inside(x, y)) c.innerHTML = icon(ICON_NOENTRY, Math.round(cs * 0.34));
+    else if (isStart) c.innerHTML = '<div class="mark" style="color:#0F766E">' + icon(ICON_START, iconSize) + (showWords ? 'START' : '') + '</div>';
+    else if (isEnd) c.innerHTML = '<div class="mark" style="color:#B23A0A">' + icon(ICON_END, iconSize) + (showWords ? 'END' : '') + '</div>';
+    else if (marks[k]) {
+      const p = document.createElement('div'); p.className = 'pick'; p.textContent = marks[k];
+      const ps = Math.round(cs * 0.62); p.style.width = ps + 'px'; p.style.height = ps + 'px'; p.style.fontSize = Math.round(cs * 0.3) + 'px';
+      c.appendChild(p); picks[k] = p;
+    }
+    cells[k] = c;
+    board.appendChild(c);
+  });
+});
+board.appendChild(document.createElement('div'));
+xs.forEach((x) => { const lab = document.createElement('div'); lab.className = 'label'; lab.textContent = x; board.appendChild(lab); });
+
+// Optional settings, used only by the instructor view. The student board sends neither.
+const SPEED = DATA.speed || 1;          // 2 = ball moves twice as fast
+if (DATA.compact) {                     // small boards: no legend, smaller text
+  document.body.classList.add('compact');
+  const style = document.createElement('style');
+  style.textContent = '.compact .wrap{gap:12px;padding:4px 2px 8px}.compact .panel{gap:10px}.compact .legend{display:none}' +
+    '.compact .head{font-size:11px;margin-bottom:3px}.compact .mono{font-size:12px}' +
+    '.compact .status{font-size:13px;padding:8px 10px;max-height:96px;overflow-y:auto}.compact .status pre{font-size:11px}' +
+    '.compact .chip{min-width:24px;height:24px;font-size:12px;padding:0 6px;border-radius:12px}.compact .chips{gap:4px}' +
+    '.compact .label{font-size:10px}';
+  document.head.appendChild(style);
+}
+
+// Legend: only what this board uses.
+const legend = document.getElementById('legend');
+function addKey(html, text) { const d = document.createElement('div'); d.innerHTML = '<span class="swatch">' + html + '</span>'; d.appendChild(document.createTextNode(text)); legend.appendChild(d); }
+addKey(icon(ICON_START, 22), 'Start');
+addKey(icon(ICON_END, 22), 'End');
+if (DATA.marks.length) addKey('<span class="pick" style="width:20px;height:20px;font-size:10px">' + DATA.marks[0].label + '</span>', DATA.markName);
+if (DATA.rocks.length) addKey('<span style="width:20px;height:20px;border-radius:4px;background:#5E554B;display:block"></span>', DATA.rockName);
+if (DATA.water.length) addKey('<span style="width:20px;height:20px;border-radius:4px;background:#9CC3E0;display:block"></span>', 'River');
+addKey(icon(ICON_NOENTRY, 22), 'No-entry zone');
+addKey('<span style="width:16px;height:16px;border-radius:50%;background:#2F5BD3;display:block"></span>', 'Ball');
+addKey('<span style="width:8px;height:8px;border-radius:50%;background:#8FA8E6;display:block"></span>', 'Path so far');
+
+document.getElementById('task').textContent = DATA.task;
+
+// Ball
+const ballSize = Math.round(cs * 0.56);
+const ball = document.createElement('div');
+ball.className = 'ball';
+ball.style.width = ballSize + 'px'; ball.style.height = ballSize + 'px';
+board.appendChild(ball);
+function placeBall(x, y, animate) {
+  const col = xs.indexOf(x), row = ys.indexOf(y);
+  const left = 28 + 3 + col * (cs + 3) + (cs - ballSize) / 2;
+  const top = row * (cs + 3) + (cs - ballSize) / 2;
+  ball.style.transition = animate ? '' : 'none';
+  ball.style.transform = 'translate(' + left + 'px, ' + top + 'px)';
+}
+placeBall(DATA.start[0], DATA.start[1], false);
+
+// Moves
+const MAX_CHIPS = 60;
+const chipsBox = document.getElementById('chips');
+const chips = [];
+if (!DATA.moves || DATA.moves.length === 0) {
+  chipsBox.textContent = DATA.moves ? '(empty list)' : '—';
+} else {
+  DATA.moves.slice(0, MAX_CHIPS).forEach((m) => {
+    const chip = document.createElement('div'); chip.className = 'chip'; chip.textContent = m;
+    chipsBox.appendChild(chip); chips.push(chip);
+  });
+  if (DATA.moves.length > MAX_CHIPS) {
+    const more = document.createElement('div'); more.className = 'chip';
+    more.textContent = '+' + (DATA.moves.length - MAX_CHIPS) + ' more';
+    chipsBox.appendChild(more);
+  }
+}
+
+const statusBox = document.getElementById('status');
+function setStatus(kind, text, detail) {
+  statusBox.className = 'status ' + (kind || '');
+  statusBox.textContent = text;
+  if (detail) { const pre = document.createElement('pre'); pre.textContent = detail; statusBox.appendChild(pre); }
+}
+
+function finish() {
+  if (DATA.problem !== null && chips[DATA.problem]) chips[DATA.problem].className = 'chip bad';
+  if (DATA.blocked) {
+    const c = cells[key(DATA.blocked[0], DATA.blocked[1])];
+    if (c) c.classList.add('blocked');
+  }
+  setStatus(DATA.kind, DATA.message);
+}
+
+if (!DATA.path) {
+  setStatus(DATA.kind, DATA.message, DATA.detail);
+} else {
+  const steps = DATA.path.length - 1;
+  const stepMs = Math.round(Math.max(60, Math.min(380, Math.floor(8000 / Math.max(steps, 1)))) / SPEED);
+  ball.style.transitionDuration = Math.round(stepMs * 0.75) + 'ms';
+  setStatus('', steps > 0 ? 'Moving…' : 'No moves to make.');
+  let i = 0;
+  function tick() {
+    if (i >= steps) { finish(); return; }
+    i += 1;
+    const [x, y] = DATA.path[i];
+    const [px, py] = DATA.path[i - 1];
+    const prev = cells[key(px, py)];
+    if (prev && i > 1 && !prev.querySelector('.dot') && !prev.querySelector('.mark') && !picks[key(px, py)]) {
+      const d = document.createElement('div'); d.className = 'dot'; prev.appendChild(d);
+    }
+    if (picks[key(x, y)]) picks[key(x, y)].classList.add('done');
+    placeBall(x, y, true);
+    if (chips[i - 1]) chips[i - 1].className = 'chip now';
+    if (chips[i - 2]) chips[i - 2].className = 'chip done';
+    setStatus('', 'Moving… move ' + i + ' of ' + DATA.moves.length);
+    setTimeout(tick, stepMs);
+  }
+  setTimeout(tick, Math.round(500 / SPEED));
+}
+</script>
+</body>
+</html>
